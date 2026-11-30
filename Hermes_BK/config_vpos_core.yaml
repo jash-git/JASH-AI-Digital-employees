@@ -280,7 +280,7 @@ onboarding:
     busy_input_prompt: true
 computer_use:
   backend: cua
-_config_version: 53
+_config_version: 54
 session_reset:
   mode: none
   idle_minutes: 1440

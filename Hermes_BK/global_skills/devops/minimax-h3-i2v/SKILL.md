@@ -23,7 +23,7 @@ python3 h3_i2v.py "your prompt" --image start.png --duration 5 --steps 20 --seed
 Builds the API workflow, POSTs `/api/prompt`, polls `/api/history` until SaveVideo (node 14) emits a file, then ffmpeg/PIL checks + PASS/FAIL per dimension. Exit 0 = all pass.
 
 ## Speed (measured)
-CPU-bound on this APU. **Measured end-to-end at 832x480 / 5s / 20 steps = ~30.5 min** (single run; first i2v of the session, so cold-ish + a long continuous job). Extra cost vs text-to-video: VAE-encode of the first-frame keyframe + tokenizing latents with images. Lower res and shorter duration are faster, but do NOT trust linear extrapolation — measure at the target resolution before promising a number.
+CPU-bound on this APU. Measured end-to-end, 5s / 20 steps: **832x480 ≈ 30.5 min** (cold-ish first run of the session) and **512x288 ≈ 4.1 min** (warm box). Extra cost vs text-to-video: VAE-encode of the first-frame keyframe + tokenizing latents with images. Pixel count dominates; lower res and shorter duration are faster, but do NOT trust linear extrapolation — measure at the target resolution before promising a number.
 
 Args: prompt (positional), **--image (REQUIRED)** — a filename already in ComfyUI/input/, OR a full path that gets copied into input/; --duration (default 5.0, trained sweet spot; --duration 3 for speed); --steps (20); --seed (7); --width/--height (defaults **832x480**, 16:9, CPU-speed tuned; multiples of 32); --prefix; --base.
 
@@ -52,6 +52,7 @@ The node resizes first_frame to the canvas (geometry anchor, keyed at frame 0); 
 4. **SaveVideo `format`**: pass `"mp4"` (string).
 5. **length is snapped** to the model's 17k+5 frame grid at 24 fps via snap_frames(): duration=5 -> 124 frames. The tool computes it; don't pass raw frame counts.
 6. **first_frame auto-resizes to canvas.** width/height set the output resolution, not the image's. Match the image aspect ratio (--width/--height) to minimize cropping; both must be multiples of 32 (native short edge up to 768, long up to 1344).
+9. **Crop mismatched sources — don't let the node stretch them.** The node resizes first_frame to fill the canvas, so a square/odd-aspect source comes out squished/distorted. When the source aspect ≠ target ratio, crop the source FIRST: for transparent-background PNGs, use the alpha-channel bounding box and center-crop to the target ratio (e.g. 16:9) before feeding it; keep the subject centered.
 7. **CPU-only speed**: H3 runs on CPU on this APU (~2 min/step). 20 steps ~= ~40 min at high res; ~4-5 min at 512x288/832x480. Normal but slow — use background + notify_on_complete.
 8. **No negatives / cfg=1**: BasicGuider runs at cfg 1, no negative branch. State what SHOULD appear; ban lists add unwanted concepts.
 

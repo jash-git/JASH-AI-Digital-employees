@@ -1,0 +1,17 @@
+# Multi-image / multi-character video solutions (operability on this box)
+
+Goal: pick a solution that (a) has downloadable models, (b) ships a ready workflow, (c) supports multiple characters or keyframes, and (d) runs in ComfyUI_windows_portable and is drivable by the agent via API. "Downloadable" does not mean "runs fast here": this box is CPU/ROCm-bound — capacity is fine, speed is the constraint.
+
+## Decision table
+| Solution | Multi-character? | Ready downloadable workflow? | Models (HF) | Operability on this box |
+|---|---|---|---|---|
+| **Phantom-Wan** (kijai ComfyUI-WanVideoWrapper) | Yes — up to 4 ref images, ID-consistent in one shot | Yes — repo has `wanvideo_2_1_14B_phantom_subject2vid_example_*.json` (editor format; convert to class_type) | Kijai/WanVideo_comfy: Phantom-Wan-14B_fp8 ~15GB, 1_3B_fp16 ~3GB; umt5 text encoders; Wan VAE | High — pure custom node + models, API-driven like any other. Node `WanVideoPhantomEmbeds` takes multiple refs. | Best turnkey multi-character option here. |
+| **Kaleido-14B-S2V** | Yes — SOTA multi-subject consistency (R-RoPE) | No ready ComfyUI workflow yet — ships standalone inference script (`sample_video.py`) + checkpoint; Kijai has an fp16 checkpoint queued | zai-org/Kaleido-14B-S2V single bundled checkpoint (~14B + Wan VAE + T5) | Medium — run via official script now, or wait for/ask for a ComfyUI node. | Highest multi-subject fidelity but least turnkey here. |
+| **Wan 2.2 FLF2V / multi-frame** (official + wallen0322 ComfyUI-Wan22FMLF) | Frames on a timeline, NOT ID-consistent characters | Yes — official docs.comfy.org "Download Workflow" for TI2V-5B / T2V-I2V-14B / FLF2V; the N-frame node is third-party (assemble from repo) | Wan-AI/Wan2.2 HF; fp8/GGUF available | High — native ComfyUI nodes, API-driven. | FLF2V = first-last frame interpolation of a single subject. The multi-frame node places many frames but does not keep distinct character IDs in one shot. |
+| **LTX-2.5** (Lightricks) | Multishot (connected shots holding identity across cuts); FLF2V | Yes — 4 native workflows downloadable as JSON from Comfy-Org/workflow_templates | Lightricks/LTX-2.5 HF (**GATED** — must request access) | Medium — pure nodes, but model is gated and CUDA-oriented; on this box via ROCm/CPU the speed advantage disappears. | Fastest on GPU; here it competes with Wan on slowness. Multishot = montage of shots, not one shared multi-character frame. |
+| **Seedance 1.0** (ByteDance) | Yes — multi-shot + multiple reference images, ID-consistent, 1080p | Cloud API only; no local workflow | Closed-source | Low — cannot host locally; only via cloud API if keys are available. | Best quality/speed if cloud is acceptable; not a local ComfyUI solution. |
+
+## Key caveats
+- Downloadable workflow != runnable-on-this-box: even with a ready JSON you still must (1) install the custom node(s), (2) download+place the models, (3) convert editor->API class_type format for /api/prompt, and (4) accept CPU/ROCm runtime. Verify each before promising.
+- Format: docs.comfy.org / Template Library "Download Workflow" files are usually ComfyUI editor format; drive via API needs class_type. The kijai Phantom example is also editor format — convert or rebuild from node type names (`WanVideoPhantomEmbeds`, `WanVideoModelLoader`, `WanVideoTextEncode`, `WanVideoSampler`, `WanVideoVAELoader`, `LoadWanVideoT5TextEncoder`).
+- Model size vs speed: 14B fits in unified memory but is slow on CPU; validate with the smallest model first (e.g. Phantom 1.3B) before committing to a long high-res run.

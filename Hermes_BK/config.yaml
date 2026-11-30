@@ -282,7 +282,7 @@ onboarding:
     busy_input_prompt: true
 computer_use:
   backend: cua
-_config_version: 53
+_config_version: 54
 session_reset:
   mode: none
   idle_minutes: 1440
@@ -347,7 +347,6 @@ custom_providers:
       qwen/qwen3.6-35b-a3b: {}
       text-embedding-nomic-embed-text-v1.5: {}
       frognano-4b-2609: {}
-      gpt-oss-120b: {}
       mtp: {}
       iq3_s: {}
     models_discovered: true

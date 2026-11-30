@@ -52,8 +52,28 @@ The tool mirrors hub generic skills into every profile and skips cross-family de
 4. If a reusable skill exists only in sub-profiles and is byte-identical across them, promote it into the hub first so future syncs cover it.
 5. Verify for a given skill relpath: `for p in /home/vblinux/.hermes/profiles/*/; do [ -d "$p/skills/<relpath>" ] || echo "MISSING $(basename $p): <relpath>"; done` — should print nothing.
 
-## Gotchas
-- canvas-game is an EMPTY skeleton (references/ only, no SKILL.md, 0 files) — do NOT propagate it; ask the user to fill or delete it.
+## Auditing cross-profile skill divergence
+`profile-sync report` only surfaces *missing generic* skills. To find what each profile ADDED on top of the hub, or which shared skills have DIVERGED (edited / added / removed files vs the hub), run `scripts/skill-divergence-audit.sh` — it diffs every sub-profile's `skills/` against the hub and classifies each skill as ADDED (profile-only) or MODIFIED (contents differ from hub), including nested category skills. Baseline is always the hub (`/home/vblinux/.hermes/skills`).
+
+## Auditing vs the fixed installed set (.bundled_manifest)
+Cross-profile divergence (above) compares profiles against the *hub*. To find skills added or modified relative to the **fixed Hermes install** — what shipped at setup vs on-disk now — use `~/.hermes/skills/.bundled_manifest` as the baseline, NOT the hub/default profile. The manifest records each bundled skill's origin content hash from install/`hermes update`; it is the authoritative "how many skills ship by default" list.
+
+Why not the hub: comparing against default/hub misses anything added *to* default itself — you cannot detect a change on the reference by using the reference as the yardstick. Diff every location (default + all profiles) against the manifest.
+
+Procedure:
+1. Read `.bundled_manifest` -> `{skill_name: origin_hash}` (format `name:hash`, one per line; skip blanks).
+2. Enumerate skills at each location by finding every dir that directly contains `SKILL.md` (recurse category subdirs — never a top-level listing only). Skill name = basename of that dir.
+3. Compute each skill's hash with the manifest's own algorithm (`dir_hash`, see references/dir-hash.md) and compare to origin:
+   - name not in manifest -> **ADDED** (a Skills Hub official/community install, or a self-built skill — expected; the manifest only tracks bundled skills).
+   - name in manifest but hash differs -> **MODIFIED** (edited after install).
+4. Aggregate per location and cross-location (shared added skills vs profile-unique).
+
+Pitfalls:
+- Do NOT guess the hash format. Reproduce `dir_hash` exactly from `tools/skills_sync.py` — a wrong scheme (e.g. md5 of SKILL.md alone) false-flags or misses edits. See references/dir-hash.md.
+- `hermes skills list-modified` can return [] for a skill that genuinely differs from origin: it only iterates skills still present in the upstream bundled source (`_discover_bundled_skills`). A bundled skill removed from upstream but kept + edited locally (e.g. llm-wiki) is real divergence the CLI hides — manifest hash-diff catches it.
+- "MODIFIED" means local != install-time origin; it does not say WHAT changed. Pull the actual diff with `hermes skills diff <name>` or against `github.com/NousResearch/hermes-agent` `skills/` when you need content.
+
+**Pitfall — do not use file mtimes to detect  (references/ only, no SKILL.md, 0 files) — do NOT propagate it; ask the user to fill or delete it.
 - Before promoting a cross-family skill, confirm copies are identical (md5sum each profile's SKILL.md); only then copy into hub.
 - Do not edit another profile's memories/skills unless the user directs it. Backup after bulk changes: `sudo /home/vblinux/Hermes_BK/backup.sh`.
 - Skills can live under category subdirs (media/, mlops/...). Always recurse (`find ... -name SKILL.md`, or search_files target='files'), never only a top-level listing — that is exactly how view-comfyui-glb / 3d-print-mesh-repair / comfyui-image-to-3d were missed.
