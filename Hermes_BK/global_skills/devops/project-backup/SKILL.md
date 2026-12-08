@@ -1,6 +1,6 @@
 ---
 name: project-backup
-description: "Backup daytrade_scanner via sudo backup.sh; no manual tar."
+description: "Hermes/daytrade backup via backup.sh; ask about DB first."
 version: 1.0.0
 author: Hermes Agent
 license: MIT

@@ -94,6 +94,22 @@ Only after orientation should you ingest, query, or lint. This prevents:
 For large wikis (100+ pages), also run a quick `search_files` for the topic
 at hand before creating anything new.
 
+## Probe Before Updating (refresh / maintenance tasks)
+
+When the user asks to *update*, *refresh*, or *keep current* an existing wiki — do **not**
+run the full ingest/rebuild pipeline first. A heavy rebuild (regenerating 10k+ pages) is
+wasted if nothing changed upstream. Probe cheaply, and only rebuild when the probe shows change.
+
+① **Find the last recorded state** — read the tail of `log.md` and any `_SOURCE.md`/manifest for
+   the source's last ingest date or version (e.g. a MOJ `UpdateDate`, an OpenCV release tag, a
+   blog index's newest post date).
+② **Read only lightweight upstream metadata** — one API field, one releases list, one index page.
+   Compare it to that recorded value. See `references/freshness-probes.md` for per-source recipes.
+③ **Decide:** no change → report "maintain" and stop (no rebuild). Change → run the normal
+   ingest/rebuild flow, then log it as an `update`.
+
+This is cheap insurance: a single metadata read costs nothing; a full corpus rebuild costs everything.
+
 ## Initializing a New Wiki
 
 When the user asks to create or start a wiki:

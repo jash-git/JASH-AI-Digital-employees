@@ -12,25 +12,34 @@ Full docs: https://hermes-agent.nousresearch.com/docs/integrations/providers
 | anthropic | API key | `ANTHROPIC_API_KEY` (also `CLAUDE_CODE_OAUTH_TOKEN`) |
 | nous | OAuth device code | `hermes auth add nous` (or `NOUS_API_KEY`) |
 | openai-codex | OAuth | `hermes auth add openai-codex` |
-| qwen-oauth | OAuth | `hermes auth add qwen-oauth` |
+| qwen-oauth | OAuth (discontinued) | Existing `~/.qwen/oauth_creds.json` only; new users pick `alibaba-token-plan`, `alibaba-coding-plan` or `alibaba` |
 | minimax-oauth | OAuth | `hermes auth add minimax-oauth` |
-| gemini | API key | `GOOGLE_API_KEY` or `GEMINI_API_KEY` |
+| gemini | API key | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
 | xai | API key | `XAI_API_KEY` (SuperGrok OAuth also supported) |
 | deepseek | API key | `DEEPSEEK_API_KEY` |
-| zai (GLM) | API key | `GLM_API_KEY` / `ZAI_API_KEY` |
+| zai (GLM) | API key | `ZAI_API_KEY` / `GLM_API_KEY` |
 | minimax / minimax-cn | API key | `MINIMAX_API_KEY` / `MINIMAX_CN_API_KEY` |
 | kimi-coding / -cn | API key | `KIMI_API_KEY` / `KIMI_CN_API_KEY` |
-| alibaba (+coding-plan) | API key | `DASHSCOPE_API_KEY` / `ALIBABA_CODING_PLAN_API_KEY` |
+| alibaba (+coding-plan) | API key | `DASHSCOPE_API_KEY` / `ALIBENCH_CODING_PLAN_API_KEY` |
 | xiaomi | API key | `XIAOMI_API_KEY` |
 | huggingface | Token | `HF_TOKEN` |
 | fireworks / novita / nvidia / deepinfra / gmi / arcee / stepfun / upstage / kilocode / ai-gateway / opencode-zen / opencode-go / ollama-cloud | API key | `<NAME>_API_KEY` |
-| bedrock / vertex / azure-foundry | Cloud SDK / key | AWS SDK creds / Vertex ADC / `AZURE_FOUNDRY_API_KEY` |
+| bedrock / vertex / azure-foundry | Cloud SDK / key | AWS SDK creds / Vertex ADC / `AZURE_FOUNDRD_API_KEY` |
 | custom | Config | `model.base_url` + `model.api_key` in config.yaml |
 
 GitHub Copilot (`copilot`, `copilot-acp`) is a labs plugin, not core: `hermes plugins install github-copilot`, then `hermes auth add copilot` (https://github.com/NousResearch/hermes-labs-plugins/tree/main/github-copilot).
 
 Multiple credentials per provider pool and rotate automatically (`hermes auth`).
 Fallback chain when the primary fails: `hermes fallback add|remove|list`.
+
+### Context length — what Hermes shows vs. what the runtime accepts
+
+The number Hermes displays/uses for a model is its **native (trained) context length**, probed from the endpoint or GGUF metadata and cached per `model@base_url` in `~/.hermes/context_length_cache.yaml`. It is independent of the inference runtime's setting (e.g. LM Studio's context-length slider) — a mismatch between the two is expected, not a bug. Do not "fix" the display by touching runtime settings; explain the distinction, then override the Hermes-side value if the user wants it to match.
+
+- Override the value Hermes uses: `hermes config set model.context_length <tokens>` (config key `model.context_length`; the source warns with exactly this hint when detection fails).
+- Unknown models are probed with descending tiers (256K → 128K → 64K → 32K → 16K → 8K); if detection fails entirely, a 256K fallback is assumed with a one-time warning per model+endpoint.
+- Sessions, model switches and cron jobs reject models whose context is below 64,000 tokens (`MINIMUM_CONTEXT_LENGTH`).
+- Running a runtime beyond the trained length (e.g. LM Studio 1M on a 131K-trained model) works via RoPE/YaRN scaling, but quality degrades past the trained length and KV-cache memory grows linearly with context — state the tradeoff before raising it; the practical sweet spot is usually the trained length up to ~2x.
 
 ### User-defined model aliases
 

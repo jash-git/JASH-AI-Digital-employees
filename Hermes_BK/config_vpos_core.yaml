@@ -1,8 +1,9 @@
 model:
-  default: ornith-1.5-35b-a3b
+  default: qwen/qwen4-35b-a3b
   provider: custom
   base_url: http://192.168.56.1:1234/v1
   api_key: sk-lm-yok1OVMS:vGBKUZAzkRTl8swWIBoA
+  context_length: 400000
 fallback_providers: []
 toolsets:
   - hermes-cli
@@ -280,7 +281,7 @@ onboarding:
     busy_input_prompt: true
 computer_use:
   backend: cua
-_config_version: 54
+_config_version: 56
 session_reset:
   mode: none
   idle_minutes: 1440
@@ -476,3 +477,5 @@ _left_core_installed:
   - homeassistant
   - spotify
   - yuanbao
+
+context_length: 400000

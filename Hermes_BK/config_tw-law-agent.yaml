@@ -1,9 +1,10 @@
 model:
-  default: ornith-1.5-35b-a3b
+  default: qwen/qwen4-35b-a3b
   provider: custom
   base_url: http://192.168.56.1:1234/v1
   api_key: sk-lm-yok1OVMS:vGBKUZAzkRTl8swWIBoA
-_config_version: 54
+  context_length: 400000
+_config_version: 56
 telemetry:
   shared_metrics:
     enabled: false
@@ -11,3 +12,5 @@ telemetry:
     offer_version: 2
 approvals:
   destructive_slash_confirm: false
+
+context_length: 400000
