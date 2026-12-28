@@ -9,3 +9,5 @@ For GGUF workflows install custom node city96/ComfyUI-GGUF (NOT LighTOS-AI/Comfy
 User's provided ComfyUI workflow JSONs are EDITOR format (nodes use 'type' + widgets_values), NOT API format ('class_type'). Skill's run_workflow.py and /api/prompt require API format -> convert first (or have user Export-API from the web UI).
 §
 VM guest CPU exposes only SSE4.2 (NO AVX/AVX2/FMA) → paddlepaddle/paddleocr wheels SIGILL on import; PaddleOCR unusable here. Use tesseract for OCR instead. python3.12 venv at /tmp/pdocv has pdf2image/reportlab/paddleocr installed but paddle is broken (CPU mismatch).
+§
+用戶自研JSON列印範本DSL(POS,C#實作,『C#小畫家』)：規格 /media/sf_VM/印表元件規劃.ods；記錄 /home/vblinux/印表元件規劃_對話記錄_20261217.md；提案 PrintMatrix Engine/天工印譜引擎。

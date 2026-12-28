@@ -63,3 +63,8 @@ highlighting and hashed class names:
   Auto-generated API reference dumps are often thousands of near-duplicate member-listings — capture them only if
   the user explicitly wants full fidelity, and record that decision in log.md.
 - Record skips in log.md so a later session doesn't re-capture the same dead ends.
+- **Site + PDF of the same site = one source, not two.** When the user supplies both a documentation-site URL and a
+  PDF that looks like a build of that same site (e.g. a "master"/"full" PDF), check the PDF's build metadata first
+  (`pdfinfo` CreationDate, title page) against the site. If the PDF is a recent build of the site, it subsumes the
+  web pages — mirror the landing HTML as raw for provenance, ingest the PDF text, and record in log.md that the web
+  section needs no crawler. Building a crawler for content already in the PDF doubles the work and risks divergence.

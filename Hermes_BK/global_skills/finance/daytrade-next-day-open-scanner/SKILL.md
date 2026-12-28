@@ -63,7 +63,7 @@ volume_surge(25) + breakout_newhigh(25) + strong_close_high(15) + ma_bullish_sta
 
 ## v2 籌碼層邏輯（scanner_v2.py scan_one_v2）
 - `scan_one_v2(code, name, cm, rows=None)`：rows 為預先切片歷史棒（回溯用），None → 抓全歷史（即時選股）。與 v1.scan_one(rows=...) 行為一致。
-- 籌碼加分：外資買超 +15、投信買超 +10、外資前20大 +10，加在 v1 分數之上（總分上限 100）。
+- 籌碼加分：外資買超 +15、投信買超 +10、外資前20大 +8（scanner_v2.py CHUMMA_WEIGHTS），加在 v1 分數之上（總分上限 100）。
 - ⚠️ **重要限制**：加分只在 stock「已達技術面門檻(score>=45)」後才作用。若技術面未過線就直接回 None，籌碼再好看也進不了清單 → 所以 v1/v2 回溯結果目前完全相同（見 results/v1_vs_v2_比較報告.md）。
 - 若要讓籌碼真正影響入選：改「入選門檻」（如外資買超+score>=40）或「過濾」（剔除外資大賣超者），而非單純加分。
 

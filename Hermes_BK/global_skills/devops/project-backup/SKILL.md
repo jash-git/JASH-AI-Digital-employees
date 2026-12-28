@@ -43,5 +43,11 @@ sudo /home/vblinux/Hermes_BK/backup.sh --state  # 含 state.db + -shm/-wal
 - 專案：`Code/daytrade_scanner` 是普通目錄拷貝，還原就是 `cp -r Hermes_BK/Code/daytrade_scanner /target`。
 - 全 Hermes 還原：`Hermes_BK/restore.sh`——**先讀懂再跑**（範圍大；會停/啟 `hermes-gateway.service`）。state.db 還原要 `--state`（與 backup.sh 對稱）：預設**不還原** DB，傳 `--state` 才把 `Hermes_BK/state/<profile>/` 的 state.db + `-shm`/`-wal` 一並寫回各 profile；沒傳或備份無 state/ 就跳過並印警告、不中斷。env `RESTORE_STATE_DB` 可蓋過預設。
 
+## 其他專案（如 llm-wiki-home/Amitabha wiki）
+backup.sh 只涵蓋 daytrade_scanner；其他專案手動 rsync 到同一慣例位置，**兩側都放**：
+- VM 側：`/home/vblinux/Hermes_BK/Code/<name>/`（rsync -rlpt --delete）
+- 共享資料夾側（宿主機可讀，“備份回來”）：`/media/sf_VM/Hermes_BK/Code/<name>/`（rsync -rlt --delete；vboxsf 不保留 unix 屬性，勿用 -p）
+驗證：兩側 `find -type f -exec md5sum {} + | sort -k2` 與來源 diff 為空＋檔案數一致。還原＝cp -r 回原位置。不用 tar（一般目錄拷貝直接可讀）。
+
 ## Notes
 backup.sh 對 skills/memories/cron/config 是 clean-slate（rm -rf 後重 cp），會覆蓋現有備份。只有在你想「整批刷新」時才跑；只想補單檔不用動它。

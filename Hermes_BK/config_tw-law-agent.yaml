@@ -4,7 +4,7 @@ model:
   base_url: http://192.168.56.1:1234/v1
   api_key: sk-lm-yok1OVMS:vGBKUZAzkRTl8swWIBoA
   context_length: 400000
-_config_version: 56
+_config_version: 57
 telemetry:
   shared_metrics:
     enabled: false
@@ -13,4 +13,15 @@ telemetry:
 approvals:
   destructive_slash_confirm: false
 
-context_length: 400000
+plugins:
+  enabled:
+    - google
+    - hermes-mobile-app-connector
+    - qqbot
+    - weixin
+  disabled: []
+_default_plugins_installed:
+  - google
+  - hermes-mobile-app-connector
+  - qqbot
+  - weixin

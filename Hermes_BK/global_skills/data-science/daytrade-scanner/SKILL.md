@@ -40,6 +40,7 @@ Use when running or improving the daytrade scanner at /home/vblinux/daytrade_sca
    → 唯一能抓多日歷史的來源（MA20/ATR14/創新高40 需要歷史）。回溯靠它。
 ✅ TWSE RWD `T86`：`https://www.twse.com.tw/rwd/zh/fund/T86?date=YYYYMMDD&selectType=ALL&response=json`
    → 三大法人買賣超（v2 籌碼層用）。可回溯。⚠ 當日可能 0 檔（隔日才出），首跑 0 檔稍後重跑或隔日即可。
+   → row 欄位索引（scanner_v2 解析用，實測）：row[0]=代號、row[4]=外陸資買賣超(不含自營商)、row[10]=投信買賣超、row[15]=自營商買賣超。核對籌碼數字時直接用這些索引，別靠名稱猜。
 ⚠ TWSE openapi 其他端點：路徑要對，正確是 `/v1/exchangeReport/...`、`/v1/fund/...`。打錯回 404 頁（非被擋）。
 ❌ wdata.tw：DNS 解析失敗。❌ Stooq：JS proof-of-work bot wall。⚠ TPEx 行情端點本環境回 404，且 universe 台股交所主板用不到。
 
@@ -55,7 +56,7 @@ v1/v2 指標需多日歷史，TWSE 只給當天。screen_latest.py / compare_v1_
 - ⚠ UTC cutoff 時區 bug：scan_on_date.py 用 cutoff=目標日T00:00Z。台股日棒時間戳 01:00UTC=09:00CST，午夜 UTC 切到兩日之間、Yahoo period2 又放寬 → v1 實際抓到「次日」棒。回溯請用 screen_latest 的日期字串 <=D 切片法或傳切片 rows。
 - ⚠ look-ahead：scan_one_v2(code,name,cm,rows=None) 若 rows=None 會重抓全歷史用到未來價。回溯必傳切片好的 rows。
 - ⚠ **今日選股日 D = A（Yahoo）已定案最晚日，TWSE 落後不降級**：跑「今天的選股」只要 Yahoo 有完整當日線（收盤後即為已定案），D 就用它；TWSE `STOCK_DAY_ALL` 在本環境 date 參數被忽略、常落後一天，**不能**因此把 D 往下退成昨天。只有兩源在該日都無有效收盤才不產報告（守衛）。**screen_latest.py 現已 A-first**（`resolve_screen_date_a_first`，過收盤才取当日、盘中用昨日定案日），可直接跑今日選股；`compare_v1_v2_dated.py --date <D>` 則用於固定日期回溯/一致性報告（指定任意過去日、無天花板）。兩者對等、結果相同。
-- ✅ v2 籌碼分顯示修正：「差異對照」若用 `V2分−V1分`（分數差）會因 100 上限低估真實籌碼加分，**必須讀 `chumma_boost` 欄位**（scanner_v2 恒有）。兩種失真都要防：(a) V1<100 但 V2 撞線（如 85+25=110→100，顯示 +15、實 +25）；(b) **V1 本身已 100**（如遠傳 100+25 撞線），顯示「100→100」差 0，但 `chumma_boost`=+25——看起來像沒加分，實際有。screen_latest 一直用 chumma_boost，故總和與單檔加分都按真實值報（實測 V1 均分 70.0、V2 顯示均分 83.75、籌碼真實和 +145）。
+- ✅ v2 籌碼分顯示修正：「差異對照」若用 `V2分−V1分`（分數差）會因 100 上限低估真實籌碼加分，**必須讀 `chumma_boost` 欄位**（scanner_v2 恒有）。反向也要誠實報：`chumma_boost`=0 不代表 V2 沒意見——外資淨賣超時加分 0 但會掛「看空風險」note，報告要寫清「籌碼面負面、不影響分數與名單」。兩種失真都要防：(a) V1<100 但 V2 撞線（如 85+25=110→100，顯示 +15、實 +25）；(b) **V1 本身已 100**（如遠傳 100+25 撞線），顯示「100→100」差 0，但 `chumma_boost`=+25——看起來像沒加分，實際有。screen_latest 一直用 chumma_boost，故總和與單檔加分都按真實值報（實測 V1 均分 70.0、V2 顯示均分 83.75、籌碼真實和 +145）。
 - ✅ 策略A/B（突破vs拉回）：build_trade_plan 依 breakout_new_high 定進場價（A=前日高、B=收盤+0.3%）。它只透過「進場價」影響當沖回溯 PnL（entry/sl/tp1/tp2 本就用在 backtest_tp1half_tp2），不是獨立變因；screen_latest 與 compare 共用同一 scan_one，處理一致。報告顯示該標籤只是 metadata，不另改統計。
 - ✅ A→B 資料備援 + 守衛（compare / screen_latest 共用 data_source 輔助函式）：A=Yahoo 主源，B=TWSE STOCK_DAY_ALL 備援。`gather_rows_union()` = Yahoo(<=D) + TWSE 填補 D 当天 Yahoo 缺的棒；選股日 D = A（Yahoo）已定案最晚日（A-first，TWSE 落後不降級；D 決定見核心做法第 1 點），守衛(_is_day_settled) 只挡未定案當日線（look-ahead）。守衛：兩源在 target date 都無有效收盤 → 印「缺資料」並停跑、不產出報告；只要有任一源有正確資料就產生對應文件。`collect_yahoo_full()` 用 rng=5y（與 compare 原始一致；1y 会掉臨界股）。
 - ✅ 驗證（2026-10-13）：TWSE 停在 10/12、Yahoo 有 10/13 → fallback 正確解析到今日實際交易日；T86 當日籌碼也已釋出，無日期錯位。

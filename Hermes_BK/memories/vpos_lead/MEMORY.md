@@ -6,3 +6,5 @@ CS 教訓: TASK-010 Connection Pooling 必附「所有 _sharedConnection.Query�
 TASK-029 (DONE+QA PASS): static List 執行緒安全化=消除原地 mutate+torn read(非加鎖)。55分三類:A真hazard→修掉;B View-local→取消零增益高風險;C atomic reassignment(原子指派天生 torn-read-safe)→取消。派單前必做跨線风险分析(全grep引用是否超出 Views/Thread/)。範圍調整 docs/plans/TASK-029-scope-adjustment.md(QA 報告只能 vpos_qa 產出放 review-reports/)。
 §
 TASK-032/033 教訓 (多執行緒修補): (1) DoD grep 勿用 `&&` 串接——`grep -c pat file` 計數為0時回傳exit code 1會中斷整條鏈。改用`;`分隔或各自獨立、每項印數字。(2) task_board.json 可能被子代理寫成 minified(單行JSON)，多行 patch fuzzy match 失敗 → 一律用 Python json.load→改欄位→json.dump(indent=2)，勿對 JSON 文字做 string matching。完整 SOP 見 skill vpos-delegation-workflow 陷阱41/42。(3) watchdog(cronjob_manage)與 QA(delegate_task)是兩個獨立工具——派完 delegate_task 後要建 cron watchdog，必須「直接調用 cronjob_manage」，絕不能把它塞進 delegate_task 的 goal（會產生假子代理、需再 stop）。
+§
+VPOS_Avalonia 環境事實 (2026-12-09)：/media/sf_VM/VPOS_Avalonia 不是 git repo（無 .git）→ 變更驗證改用檔案 size delta（如 +4 bytes='Sync' 四字元）、grep/sed、CRLF/null bytes 完整性檢查，勿用 git diff；派單（含 QA）時要附此環境事實，避免子代理困惑。

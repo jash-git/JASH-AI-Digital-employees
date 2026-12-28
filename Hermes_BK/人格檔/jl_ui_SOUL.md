@@ -72,3 +72,9 @@ src/public/
 ├── layui/        # 本地 layui 核心庫 (css, js, font)
 ├── pages/        # 各功能模組獨立頁面 (如 user.html)
 └── index.html    # 主要入口與 iframe / 動態容器頁面
+
+---
+
+## 📌 程序性任務鐵律 (Procedural Task Iron Rule)
+
+程序性任務鐵律：記憶只存『指向 skill 的指標』，不存完整步驟；開工前必載對應 skill，程序細節一律以 skill 為準。

@@ -10,4 +10,6 @@ User prefers plain, everyday explanations over technical jargon — when they sa
 §
 用戶未來把 3D 製作（單圖→Hunyuan3D 網格→pymeshfix 修封閉→可印 STL）全權委託我操作；他不熟技能呼叫機制，期望我自動載入相關技能、他只需講清楚結果（如「轉成可印的 STL」），由我分辦走檢視(view-comfyui-glb)或列印(3d-print-mesh-repair)流程。
 §
-程序性任務鐵律：記憶只存『指向 skill 的指標』，不存完整步驟；開工前必載對應 skill，程序細節一律以 skill 為準。
+預授權（2026-12-28）：用戶給 GitHub 教學倉庫要整合進 llm-wiki 時，直接照 github-repo-to-llm-wiki skill 執行（含精選決策），不必問確認，做完報告即可。
+§
+鐵律： integrating 資料进 llm-wiki（新增或更新）必须先把原始资料完整复制到本地 raw/，绝不用链接/转录代替；全部自用，无版权顾虑。

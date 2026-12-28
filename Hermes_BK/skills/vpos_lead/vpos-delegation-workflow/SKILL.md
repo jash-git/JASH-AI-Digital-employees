@@ -88,10 +88,11 @@ description: VPOS Avalonia 專案任務委派、監控與 QA 閉環標準作業�
 
 ## 標準流程
 0. **Graphify 圖譜維護與查詢 (任務前強制步驟)**:
-   - 檢查 `graphify-out/GRAPH_REPORT.md` 最後修改時間。若超過 24 小時或涉及新檔案，執行增量更新：
+   - 檢查 `graphify-out/GRAPH_REPORT.md` 最後修改時間。若超過 24 小時或涉及新檔案，執行增量更新（plain CLI 環境用子命令形式，實測可用；可背景執行不阻塞主流程）：
      ```bash
-     /graphify /media/sf_VPOS_Avalonia --update
+     graphify update /media/sf_VPOS_Avalonia --no-cluster   # re-extract code files, no LLM clustering needed
      ```
+     （斜線形式 `/graphify <path> --update` 為 chat 平台呼叫語法；CLI 環境直接用 `graphify update <path>`）
    - 根據任務範圍執行 `graphify query "..."` 查詢相關模組依賴圖、呼叫鏈、community 邊界。
    - 將關鍵發現寫入 `review-reports/` 下的任務暫存檔，供子代理參考。
    - **⚠️ 分析任務時必須優先使用 graphify，grep 僅用於最終驗證。**
@@ -237,6 +238,7 @@ awk '/^MemAvailable/{printf "MemAvailable: %.0f MB\n", $2/1024} /^SwapTotal/{t=$
 - **新增單一欄位/方法** → vpos_lead 直接 patch（最簡單的機械操作）
 - **多檔案 cascade（>2 個檔案）** → delegate `vpos_core`（附完整錯誤清單）
 - **需要商業邏輯判斷** → delegate（非機械式操作）
+- **純分析/整理任務**（全目錄審計、>1000 行單檔清单整理）→ 同樣委派下屬（認知負載下屬承接）；lead 派單前以 Python os.walk 做全目錄計數預掃描（陷阱33/47），並將預掃描結果（每檔案命中數）放進派單 context
 
 ### execute_code vs delegate_task 選擇
 - **delegate_task**: 需要理解商業邏輯、跨檔案關聯、設計決策（如 SQL 注入修復）
@@ -1087,6 +1089,10 @@ for s in vpos-delegation-workflow refactoring-qa-review; do printf "%-38s core=%
 - **判斷順序**：artifact 存在且完整 → PASS；artifact 部分存在 → 視情況補強；artifact 完全不存在 → failed，重派。
 
 > ⚠️ 與陷阱42的關聯：陷阱42抓「QA 完成審查卻不寫報告檔」（有結論沒交付物）；陷阱46抓相反面——「子代理已寫出交付物，但 Lead 因信任 status 字串而誤判為無成果」。兩者都強調：**以 disk artifact 為準，不以 status 字串為準**。
+
+### 陷阱47: /media/sf_*（vboxsf）共用目錄全樹操作超時 — 發現性掃描用 Python os.walk
+**規則**：VirtualBox 共用掛載（`/media/sf_*`）上全樹走訪類操作不可靠：`search_files` 會 search_timeout 且回傳 0 結果、`git status` 30s 超時、`find` 同樣慢。檔案發現與 per-file 模式計數一律改用 `execute_code` 的 Python `os.walk` + regex（全專案掃描約 12 秒，可輸出每檔案命中數，直接構成陷阱33要求的派單前全目錄清單）；內容讀取用精準 `read_file`；變更驗證避開 git，改用檔案 size delta + 單檔案 grep。
+**派單注意**：派單 context 要附上此環境事實（「禁用 search_files/git 全樹搜尋，改用 grep/read_file/os.walk」），否則下屬会在 timeout 重試上卡死。
 
 ## 跨 Profile Skill 借鏡方法論（2026-09-22 借鏡 jl_lead，完整流程見 references/cross-profile-skill-borrowing.md）
 

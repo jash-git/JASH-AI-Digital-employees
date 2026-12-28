@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-08",
+  "min_score": 45,
+  "top": 20,
+  "chumma_data_date": "2026-12-08",
+  "v1": [
+    {
+      "code": "4919",
+      "name": "新唐",
+      "close": 103.0,
+      "score": 50,
+      "direction": "做多",
+      "entry": 109.0,
+      "sl": 107.5,
+      "tp1": 111.3,
+      "tp2": 112.9,
+      "rr1": 1.5,
+      "setup": "拉回找買點(策略B)"
+    }
+  ],
+  "v2": [
+    {
+      "code": "4919",
+      "name": "新唐",
+      "close": 103.0,
+      "score": 50,
+      "chumma_boost": 0,
+      "direction": "做多",
+      "entry": 109.0,
+      "sl": 107.5,
+      "tp1": 111.3,
+      "tp2": 112.9,
+      "rr1": 1.5,
+      "chumma_note": "看空風險（外資淨超-94.9萬股）",
+      "foreign_net": -94.8871,
+      "investor_net": 0.0
+    }
+  ],
+  "summary": {
+    "v1_count": 1,
+    "v2_count": 1,
+    "both": 1,
+    "only_v1": 0,
+    "only_v2": 0
+  }
+}

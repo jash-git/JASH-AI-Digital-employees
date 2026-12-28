@@ -217,7 +217,6 @@ delegation:
   provider: ''
   base_url: ''
   api_key: ''
-  max_iterations: 250
   reasoning_effort: ''
   default_toolsets:
     - terminal
@@ -251,9 +250,13 @@ command_allowlist:
   - pipe remote content to shell
 plugins:
   enabled:
+    - google
+    - hermes-mobile-app-connector
     - homeassistant
+    - qqbot
     - rtk-rewrite
     - spotify
+    - weixin
   disabled: []
 security:
   redact_secrets: true
@@ -281,7 +284,7 @@ onboarding:
     busy_input_prompt: true
 computer_use:
   backend: cua
-_config_version: 56
+_config_version: 57
 session_reset:
   mode: none
   idle_minutes: 1440
@@ -478,4 +481,8 @@ _left_core_installed:
   - spotify
   - yuanbao
 
-context_length: 400000
+_default_plugins_installed:
+  - google
+  - hermes-mobile-app-connector
+  - qqbot
+  - weixin
