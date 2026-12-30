@@ -88,10 +88,11 @@ description: VPOS Avalonia 專案任務委派、監控與 QA 閉環標準作業�
 
 ## 標準流程
 0. **Graphify 圖譜維護與查詢 (任務前強制步驟)**:
-   - 檢查 `graphify-out/GRAPH_REPORT.md` 最後修改時間。若超過 24 小時或涉及新檔案，執行增量更新：
+   - 檢查 `graphify-out/GRAPH_REPORT.md` 最後修改時間。若超過 24 小時或涉及新檔案，執行增量更新（plain CLI 環境用子命令形式，實測可用；可背景執行不阻塞主流程）：
      ```bash
-     /graphify /media/sf_VPOS_Avalonia --update
+     graphify update /media/sf_VPOS_Avalonia --no-cluster   # re-extract code files, no LLM clustering needed
      ```
+     （斜線形式 `/graphify <path> --update` 為 chat 平台呼叫語法；CLI 環境直接用 `graphify update <path>`）
    - 根據任務範圍執行 `graphify query "..."` 查詢相關模組依賴圖、呼叫鏈、community 邊界。
    - 將關鍵發現寫入 `review-reports/` 下的任務暫存檔，供子代理參考。
    - **⚠️ 分析任務時必須優先使用 graphify，grep 僅用於最終驗證。**
@@ -220,6 +221,7 @@ awk '/^MemAvailable/{printf "MemAvailable: %.0f MB\n", $2/1024} /^SwapTotal/{t=$
    - ⚠️ **待命模式鐵律 (TASK-015/016 教訓)**: QA PASS 通知使用者後必須停下等待。除非使用者說「繼續」否則不主動派新任務、不跳去分析下一個問題。不可連續處理多個 Task 而不間隔。
 
 6. **子代理卡死處理**:
+   - **卡死警告 ≠ 立即重派：先用 steer 收窄範圍（陷阱48）**：子代理跑了 20~30 分鐘以上、目標檔零寫入但 log 仍在活躍（=慢而非死）時，立即下達聚焦式 steer（停止廣泛閱讀、改用 patch 逐點套用、給時限）。steer 是「繼續觀察」與「stop+重派」之間的非破壞性中間手段，優先使用。
    - 若子代理連續兩次委派超過 9 分鐘沒有產出（如 TASK-013b），`vpos_lead` 改用 `execute_code` (Python) + regex 進行機械式批量替換：
      1. 先 `read_file` 取得目標類別的實際屬性名稱（source of truth）
      2. 用 Python regex 找出所有錯誤引用
@@ -237,6 +239,7 @@ awk '/^MemAvailable/{printf "MemAvailable: %.0f MB\n", $2/1024} /^SwapTotal/{t=$
 - **新增單一欄位/方法** → vpos_lead 直接 patch（最簡單的機械操作）
 - **多檔案 cascade（>2 個檔案）** → delegate `vpos_core`（附完整錯誤清單）
 - **需要商業邏輯判斷** → delegate（非機械式操作）
+- **純分析/整理任務**（全目錄審計、>1000 行單檔清单整理）→ 同樣委派下屬（認知負載下屬承接）；lead 派單前以 Python os.walk 做全目錄計數預掃描（陷阱33/47），並將預掃描結果（每檔案命中數）放進派單 context
 
 ### execute_code vs delegate_task 選擇
 - **delegate_task**: 需要理解商業邏輯、跨檔案關聯、設計決策（如 SQL 注入修復）
@@ -1087,6 +1090,46 @@ for s in vpos-delegation-workflow refactoring-qa-review; do printf "%-38s core=%
 - **判斷順序**：artifact 存在且完整 → PASS；artifact 部分存在 → 視情況補強；artifact 完全不存在 → failed，重派。
 
 > ⚠️ 與陷阱42的關聯：陷阱42抓「QA 完成審查卻不寫報告檔」（有結論沒交付物）；陷阱46抓相反面——「子代理已寫出交付物，但 Lead 因信任 status 字串而誤判為無成果」。兩者都強調：**以 disk artifact 為準，不以 status 字串為準**。
+
+### 陷阱47: /media/sf_*（vboxsf）共用目錄全樹操作超時 — 發現性掃描用 Python os.walk
+**規則**：VirtualBox 共用掛載（`/media/sf_*`）上全樹走訪類操作不可靠：`search_files` 會 search_timeout 且回傳 0 結果、`git status` 30s 超時、`find` 同樣慢。檔案發現與 per-file 模式計數一律改用 `execute_code` 的 Python `os.walk` + regex（全專案掃描約 12 秒，可輸出每檔案命中數，直接構成陷阱33要求的派單前全目錄清單）；內容讀取用精準 `read_file`；變更驗證避開 git，改用檔案 size delta + 單檔案 grep。
+**派單注意**：派單 context 要附上此環境事實（「禁用 search_files/git 全樹搜尋，改用 grep/read_file/os.walk」），否則下屬会在 timeout 重試上卡死。
+
+### 陷阱48: Program.cs Main 過早存取 Avalonia 型別 → 執行時自動結束（TASK-038 回歸實測教訓, 2026-12-29）
+**問題**: lead 在 `Program.cs Main` 加了 `Avalonia.Threading.Dispatcher.UIThread.UnhandledException += ...`（位於 `UsePlatformDetect()` 註冊平台服務之前）。結果：編譯綠、但 app 執行時自動結束。使用者 bisect 確認：只換回未修改版 Program.cs 即正常（其他 3 個修復檔無辜）。
+**機制**（Avalonia 11.3.17 原始碼實證）: `Dispatcher.UIThread` 是 `s_uiThread ??= CreateUIThreadDispatcher()` — **第一次存取就永久快取**。Main 早期存取時 AvaloniaLocator 平台服務尚未註冊 → 建立 `NullDispatcherImpl`（所有 Invoke/Post 變 no-op）→ 全 app 訊息泵失效。Program.cs 檔頭官方警告 "Don't use any Avalonia... before AppMain is called" 即此。
+**鐵律**:
+- `Program.cs Main` 只允許純 BCL 型別（AppDomain.UnhandledException、TaskScheduler.UnobservedTaskException handler 安全）；**嚴禁任何 Avalonia 型別**（含 Dispatcher、AvaloniaLocator、控件）。
+- Avalonia 事件註冊（如 `Dispatcher.UIThread.UnhandledException`）唯一正確位置：`App.axaml.cs OnFrameworkInitializationCompleted`（官方標準時機，平台服務已註冊）。
+- **除錯心法**: 使用者 bisect 指認單一檔案時，先假設該檔案真有因果（本例確實），再用源碼級機制解釋「為什麼」；不要歸咎於「偶發問題巧合」。
+- 派單涉及 Program.cs/App.axaml.cs（根目錄檔，不在下屬授權目錄）時由 lead 親自執行。
+
+## 委派節奏鐵律 (Pacing Rules, 2026-12-29 使用者反馈:「你都要等很久才能確定下屬沒動作、我問好几次進度你都在回等待」)
+
+**TASK-038 實測根因**：(a) watchdog 16:22 已報「疑似卡死」但 lead 等使用者 16:38 問進度才 action，浪費 16 分鐘；(b) 工單粒度太大（2 檔/11 修改點）→ 子代理 35 分鐘 pure-reading 才落盤，反饋週期大爆炸式；(c) watchdog 每 3 分鐘報「正常」是噪音，掩蓋唯一警報。
+
+- **P1 零寫入告警線**：派單後若子代理 >10 分鐘未寫入目標檔（mtime 未變）→ lead 在「看到該訊號的當輪」立即 steer 催落盤（停廣泛閱讀/patch 逐點套用/限 15 分鐘），**不等 watchdog 三振門檻、不等使用者問**。
+- **P2 警報即行動**：watchdog/任何異常訊號出現時，lead 必須在該輪採取動作（steer / stop+重派 / 接管），嚴禁「再觀察一輪」。正常回報不轉發給使用者，只在里程碑時主動報（P4）。
+- **P3 工單粒度=檔案級**：一張單最多 1 個檔案（或 ≤3 修改點）。多檔任務拆 sequential 單：第一張完成訊號早到、失敗影響面小、steer 干預成本低。禁止「一次把整個功能塞進一張單」。
+- **P4 里程碑主動回報**：lead 在四個里程碑主動回報使用者，不需要使用者問「進度？」：①已派單(附 delegation_id+watchdog job_id) ②首次落盤(哪檔、mtime) ③dev 全部完成+lead 獨立驗證結果 ④QA verdict。每則回報附「下一步+預期時間」，不允許只回「等待中」。
+- **P5 禁止探索條款**：>500 行目標檔的工單，goal 必附「只讀派單指定行號範圍+grep 驗證點；禁止讀其他大檔比對風格；patch 逐點套用，禁止自寫 Python 腳本整檔改寫」（sa-0 的 SyntaxError 繞路即自寫腳本所致）。
+- **P6 steer 是節奏工具不是 cứu 火工具**：不要等子代理卡住才 steer；大單派出後 T+15 分鐘若未落盤即主动下「開始寫入」steer（先導式干預，優於 reactively 等警報）。
+
+**判斷口訣**：「看到訊號的當輪就 action；一檔一單；里程碑主動報，不讓使用者問進度。」
+
+### 陷阱48: 子代理「過度分析」≠卡死 — 先用 steer 收窄，別等三次門檻
+**問題**: 子代理拿到附精準行錨點的任務後，花了 45+ 分鐘仍在研究階段（比對邻近檔風格、驗證 API 多載、手寫 Python 腳本 SyntaxError 自我重試迴圈），目標檔零寫入。等「連續 3 次卡死」的重置門檻會白白多耗 10~20 分鐘，且手寫腳本路徑本身容易製造 syntax error 迴圈。
+**修正（lead 動作）**: 目標檔 20~30 分鐘以上零寫入、但 log mtime 仍在增長（=活著、只是慢）→ 立即 `delegate_task(action='steer')` 下達聚焦指示：(1) 停止廣泛閱讀；(2) 用 patch 工具按預載行錨點逐點套用，每點套完即 grep；(3) 禁止手寫 Python 整檔改寫作為編輯路徑；(4) 給時限（如 15 分鐘內落盤）。實測 steer 後數分鐘內兩檔落盤並過 DoD。
+
+### 陷阱49: watchdog cron session 可能沒有 delegate_task 工具
+**問題**: cronjob watchdog session 的 tool_search 常找不到 delegate_task（即使 enabled_toolsets 含 delegate）。watchdog prompt 若假設它可用，cron agent 需每次自行想替代方案。
+**修正**: watchdog prompt 以**磁盘 artifact 檢查為主**：目標檔 mtime/size、task log `tail`、delegation 的 manifest.json——這些任何 session 都看得到，也符合「以 disk artifact 為準」既有原則。寫 watchdog prompt 時不要依賴 delegate 系工具Availability。
+
+### 陷阱50: Python text-mode universal newlines 破壞 CRLF 行號驗證；複雜引號模式別硬闖 bash
+**問題**: (a) `open(p, encoding=...)` 文字模式預設启用 universal newlines，會把 CRLF 轉成 LF——對 CRLF 檔做 `split('\r\n')` 得到單一鉅行，行號型驗證（方法邊界定位、per-method 稽核）會**靜默輸出全錯結果**（所有方法都回報 "L1-L1"）且不報錯。(b) 含巢狀引號的 grep one-liner（如驗證 `Replace("'","''")`）在 bash 直接語法錯誤。
+**修正**: 凡需行號導向的驗證，一律 `open(p, encoding='utf-8-sig', newline='')`（newline='' 停用轉換）；複雜引號模式改走 execute_code Python regex，不要塞進 bash one-liner。
+
+**多執行緒崩潰修復模式庫**: 見 `references/thread-safety-fix-patterns.md`（三存取方拓扑、修復菜單：Volatile.Write / SemaphoreSlim / 本地快照 / 索引邊界驗證 / Dispatcher marshall / 全域例外三層、per-method raw 引用稽核、DataTable.Select 跳脫）。
 
 ## 跨 Profile Skill 借鏡方法論（2026-09-22 借鏡 jl_lead，完整流程見 references/cross-profile-skill-borrowing.md）
 

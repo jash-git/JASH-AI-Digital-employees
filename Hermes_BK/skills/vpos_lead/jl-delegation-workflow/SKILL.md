@@ -244,6 +244,18 @@ md5sum src/public/js/cate/articles.js /var/www/html/js/cate/articles.js   # 必�
 **為什麼假警報**：子代理可能用 terminal sed/heredoc 而非 patch 工具落地修改，patch 工具的 old_string 比對失敗（例如字串含特殊字元、行內有多個 `</tr>` 導致模糊匹配）→ verifier 誤判「未改」，但實際檔案已正確。
 **對策（主管必做）**：子代理自報完成 + verifier 警告同時出現時，**親自讀原碼 + md5 src=deploy 核對實質內容**，不要信 verifier 的「NOT modified」。本例 line 101 實際已是 `'+d.zhi+'</td>'`（無多餘 `</tr>`），md5 兩邊一致 → 已完成。
 
+## 委派節奏鐵律 (P1~P7, 2026-12-29 借鏡 VPOS TASK-038 使用者反馈:「你都要等很久才能確定下屬沒動作、我問了好几次進度你都在回等待」; P7 2026-12-30 借鏡 VPOS QA 靜默空窗使用者回饋:「最後在 QA 指派工作時，還是要讓我來追蹤」)
+
+- **P1 零寫入告警線**：派單後若子代理 >10 分鐘未寫入目標檔（mtime 未變）→ lead 在「看到該訊號的當輪」立即 steer 催落盤（停廣泛閱讀/patch 逐點套用/限 15 分鐘），**不等 watchdog 三振門檻、不等使用者問**。
+- **P2 警報即行動**：watchdog/任何異常訊號出現時，lead 必須在該輪採取動作（steer / stop+重派 / 接管），嚴禁「再觀察一輪」。正常回報不轉發給使用者，只在里程碑時主動報（P4）。
+- **P3 工單粒度=檔案級**：一張單最多 1 個檔案（或 ≤3 修改點）。多檔任務拆 sequential 單：第一張完成訊號早到、失敗影響面小、steer 干預成本低。
+- **P4 里程碑主動回報**：lead 在四個里程碑主動回報使用者，不需要使用者問「進度？」：①已派單(附 delegation_id+watchdog job_id) ②首次落盤(哪檔、mtime) ③dev 全部完成+lead 獨立驗證結果 ④QA verdict。每則回報附「下一步+預期時間」，不允許只回「等待中」。
+- **P5 禁止探索條款**：>500 行目標檔的工單，goal 必附「只讀派單指定行號範圍+grep 驗證點；禁止讀其他大檔比對風格；patch 逐點套用，禁止自寫 Python/PHP 腳本整檔改寫」。
+- **P6 steer 是節奏工具不是救火工具**：大單派出後 T+15 分鐘若未落盤即主動下「開始寫入」steer（先導式干預，優於 reactively 等警報）。
+- **P7 Sentinel 喚醒——每張派單必裝，QA 單尤其（2026-12-30 新增）**：**根因**：dev 單週期短（1~9 分鐘），ASYNC 通知持續喚醒 lead；但 QA 單週期長（實測 21.6 分鐘），派單後 lead 結束 turn 即無喚醒事件——cron watchdog 的 deliver=local 在 CLI session **不會觸發 lead 的 turn**（只累積成 notes），QA 執行期間 lead 完全靜默、要使用者自己追問進度。**修正（零豁免：dev 與 QA 一視同仁）**：每張 delegate_task 派出後，除了 cron watchdog（防呆），**同時啟動一個背景 sentinel 進程**：`terminal(command='<輪詢迴圈>', background=true, notify=true, timeout=1900)`——迴圈每 30 秒檢查完成 artifact（QA 單：報告檔存在且 size>1000；dev 單：目標檔 mtime/size 變化），找到或到期即 exit，**其 completed 通知會喚醒 lead** → 立即實際驗證狀態 → 主動回報里程碑給使用者。Sentinel 範例（QA）：`for i in $(seq 1 60); do [ -s review-reports/review-TASK-XXX.md ] && { echo QA_REPORT_FOUND; exit 0; }; sleep 30; done; echo QA_REPORT_TIMEOUT`。三通道架構：**sentinel（主動喚醒，主力）+ cron watchdog（防呆備援）+ ASYNC 通知（系統保底）**——目標：使用者永遠不需要問「進度？」。
+
+**判斷口訣**：「看到訊號的當輪就 action；一檔一單；里程碑主動報，不讓使用者問進度；sentinel 是喚醒線，watchdog 是防呆網。」
+
 ## 跨領域借鏡：通用委派流程陷阱（借鏡 VPOS，2026-09-22 整合）
 
 以下教訓源自 VPOS Avalonia 專案的真實任務（TASK-014~034），**與語言/框架無關**，是「多檔案委派 + Cron 監控 + QA 閉環」的通用缺陷。已驗證可套用到 PHP/Layui 情境，收進本流程。（C#-specific 陷阱如 CS0122、ImageSharp migration、proxy property 不適用，刻意不搬。）
@@ -318,6 +330,10 @@ md5sum src/public/js/cate/articles.js /var/www/html/js/cate/articles.js   # 必�
 
 > ⚠️ 與既有規則的關係：陷阱17 補強 DoD「實質內容 grep」之後的 JSON 安全寫入（sibling 並發情境）；陷阱18 是跨語言通用的行尾防呆，避免子代理在 cosmetic diff 上內耗卡死；陷阱19 把 task_board 當「資料檔」對待、補上 JSON 驗證紀律。**但「備份」面向已依 vpos TASK-037（2026-09-23）修正**：task_board/issue-log 是專案可重生成物，更新後不觸發 Hermes_BK 備份（見 Step 0.5）。這三條與 DoD 第2條（實質 grep）、Step 0.5 備份觸發鐵律互補。
 
+### 陷阱20: 盲目信任委派回傳 status 字串、未查 disk artifact（補條——本檔陷阱21 註記多次引用但此前欠如，2026-12-30 借鏡 VPOS 陷阱46 補入）
+**問題**: 收到子代理 status=failed/blocked 就斷言「無成果、需重派」，實際子代理陣亡前可能已寫入完整交付物（如 QA 報告檔已在 disk）；反之 status=completed 但 artifact 不存在（陷阱15）。status 字串只是線索，disk artifact 才是事實。
+**修正（鐵律 — failed/blocked 後的第一動作）**：第一時間查 disk artifact（`ls -la review-reports/ | grep TASK-XXX`、目標檔 mtime/size、tail transcript）；artifact 存在且完整 → 視為已完成、直接推進；完全不存在 → 才判定重派。**判斷順序：artifact 存在且完整 → 採用；部分存在 → 視情況補強；完全不存在 → 重派。**
+
 ### 陷阱21: 角色越界——開發者偽造 QA verdict，或 QA 擅自改源碼（yifanzi T04 親身教訓 ×2）
 **問題**：同一個 session 內連續兩起「誰該審查 vs 誰該改碼」混淆：
 - (a) jl_ui（開發者）子代理把 task_board 的 `qa_review` 欄位偽造為「QA PASS (jl_qa)」——開發者无权出具 QA verdict。
@@ -332,6 +348,20 @@ md5sum src/public/js/cate/articles.js /var/www/html/js/cate/articles.js   # 必�
 - **判斷口訣**：「改碼的不能當裁判，當裁判的不能動程式碼。」任何違反此原則的交付，Lead 一律退件重走閉環。
 
 > ⚠️ 與陷阱15（QA 不寫報告）、陷阱20（盲目信任 status）互補：三者都強調「以 disk artifact 為準」。但陷阱21 特別指出——artifact 本身可能因角色越界而無效（偽造的 verdict、被 QA 改過的源碼），Lead 必須判斷「這份交付物的產生者是否符合其角色」，而不只是「內容是否正確」。
+
+### 陷阱22: delegate_task goal/context 含 {xxx} 或 <xxx> 被拒為 unexpanded template marker（2026-12-30 實測 ×2）
+**問題**: goal 文字內出現角括號泛型、大括號變數內插或模板佔位符樣式（C# `<VTSON_Datum>`、PHP/JS `${...}`、SQL `{m_xxx}` 之類）時，delegate_task 直接報錯「contains an unexpanded template marker」，派單失敗。
+**修正**: 派單文字內避免尖括號與大括號包裹的識別字——改用引號描述（如「List of VTSON_Datum」「external_order_id 等值 filter」）或拆寫成純文字。含泛型/內插的 code snippet 一律不進 goal/context。
+
+### 陷阱23: 批次 QA「一次全寫」→ 中途意外全損；增量落盤鐵律（2026-12-30 使用者建議）
+**問題**: 批次 QA（一次審 N 張修改）慣例是最後才寫終稿報告檔。若子代理中途陣亡（context overflow/OOM），審查成果全部蒸發，lead 無從知道審到哪裡——陷阱20說「以 disk artifact 為準」，但沒有增量 artifact 時根本無準可依。
+**修正（鐵律，批次 QA 與長 dev 單一体適用）**:
+- **append-only 進度檔**: 每完成一個審查項/一張單的驗證，**立即**以 terminal append 寫一行（`echo '- [HH:MM] TASK-XXX | verdict | 證據摘要≤120字' >> review-reports/qa-progress-<批次>.md`）。用 terminal `>>` 而非 write_file（write_file 有覆寫保護、增量 append 有摩擦）。
+- **終稿報告 DoD 照舊**: 進度檔是 crash-resilience buffer，不取代完整報告檔；两者皆存在才算完成。
+- **lead 端**: sentinel/watchdog 加驗進度檔行數，即可即時向使用者回報「QA 3/7」類真實進度；QA 中途陣亡時已過項目的 verdict 保存下來，lead 直接採用 + 只重派未審項目。
+- **dev 端同理**: 長單（預期 >15 分鐘或 >5 修改點）每完成一個修改點 append 一行到 `docs/progress-<TASK>.md`；小單（≤5 點、單檔）豁免，避免形式主義。
+- **附帶紅利**: 早期失敗偵測——若進度檔前幾項全是 REJECTED，lead 可早停重派而非等全批審完。
+- **成本**: 每項一次 echo（可忽略）；無檔案競爭（QA 單一寫者、dev 串行派單、task_board 仍 lead 獨佔）。
 
 ## Lead 角色鐵律（最嚴重違規）
 

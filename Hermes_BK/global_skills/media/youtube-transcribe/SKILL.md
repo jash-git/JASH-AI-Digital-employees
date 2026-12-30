@@ -48,6 +48,9 @@ pip install -U yt-dlp faster-whisper   # ffmpeg via system pkg or the bundled to
 
 Note: faster-whisper is patched in-script for PyAV>=19 (which dropped a kwarg
 it used). Do not remove that patch; without it transcription raises a TypeError.
+The script also re-execs under `/home/vblinux/.venv/bin/python3` (via
+`_ensure_faster_whisper`) when the active `python3` lacks faster-whisper —
+keep that fallback in sync if the venv location changes.
 The first run downloads the model (~140 MB for `base`) into the HF cache.
 
 ## How to Run
@@ -107,6 +110,16 @@ youtube-transcribe '<url>' --no-subs
   `--lang` is omitted, so it never blasts all ~50 available languages.
 - Long videos: transcription time scales with duration on CPU. Set a generous
   `timeout` (or run with background + notify) for clips over a few minutes.
+- STT mangles proper nouns badly in Chinese (曹植→曹皮, 谢灵运→谢玲玲,
+  洛神赋→洛神父). For short videos with burned-in captions, cross-check with
+  frames: `ffmpeg -i video.webm -vf "fps=1/4" frames/f%02d.jpg` then
+  vision_analyze a few frames to read the on-screen text verbatim.
+- When the user asks what a video says AND whether its claims are true:
+  transcribe here, then verify each factual claim against primary sources
+  (wikisource/ctext for classical texts; count characters programmatically
+  with execute_code instead of trusting STT numbers). See `grounded-citations`.
+- For summaries/threads/blogs from a video that HAS captions, prefer the
+  `youtube-content` skill; this tool is for raw text/SRT/VTT and no-caption cases.
 
 ## Verification
 

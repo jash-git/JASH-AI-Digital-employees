@@ -90,7 +90,7 @@ After fetching the transcript, format it based on what the user asks for:
 
 ## Error Handling
 
-- **Transcript disabled**: tell the user; suggest they check if subtitles are available on the video page.
+- **Transcript disabled**: fall back to the `youtube-transcribe` skill (audio STT via faster-whisper), then format its output with this skill's formats. For proper-noun-heavy content, cross-check STT against burned-in captions (frame extraction + vision) per that skill's pitfalls.
 - **Private/unavailable video**: relay the error and ask the user to verify the URL.
 - **No matching language**: retry without `--language` to fetch any available transcript, then note the actual language to the user.
 - **Dependency missing**: repeat PM preparation and reactivation above, then verify the helper uses that Python. Do not repair the selected generation with pip.

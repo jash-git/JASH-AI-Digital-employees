@@ -105,8 +105,26 @@ def download_audio(url: str, destdir: Path) -> Path:
 
 
 # --- STT ----------------------------------------------------------------
+_FALLBACK_PY = "/home/vblinux/.venv/bin/python3"
+
+
+def _ensure_faster_whisper() -> None:
+    """faster-whisper may live in a different venv than the one `python3`
+    resolves to (e.g. hermes venv vs ~/.venv). Re-exec under the fallback
+    interpreter instead of crashing with ModuleNotFoundError."""
+    try:
+        import faster_whisper  # noqa: F401
+        return
+    except ImportError:
+        pass
+    import os
+    if os.path.exists(_FALLBACK_PY) and os.path.realpath(sys.executable) != os.path.realpath(_FALLBACK_PY):
+        os.execv(_FALLBACK_PY, [_FALLBACK_PY, *sys.argv])
+
+
 def transcribe(audio_path: Path, model: str, lang: str | None) -> tuple[list[Seg], str]:
     _patch_av()
+    _ensure_faster_whisper()
     from faster_whisper import WhisperModel
 
     m = WhisperModel(model, device="cpu", compute_type="int8")
@@ -196,6 +214,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-o", "--output", help="output file path")
     ap.add_argument("--model-dir", help="faster-whisper model cache dir")
     args = ap.parse_args(argv)
+
+    _ensure_faster_whisper()  # re-exec early if STT deps live in another venv
 
     destdir = Path(tempfile.mkdtemp(prefix="ytsub_"))
     segs: list[Seg] | None = None

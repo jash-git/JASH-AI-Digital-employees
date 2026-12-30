@@ -221,6 +221,7 @@ awk '/^MemAvailable/{printf "MemAvailable: %.0f MB\n", $2/1024} /^SwapTotal/{t=$
    - ⚠️ **待命模式鐵律 (TASK-015/016 教訓)**: QA PASS 通知使用者後必須停下等待。除非使用者說「繼續」否則不主動派新任務、不跳去分析下一個問題。不可連續處理多個 Task 而不間隔。
 
 6. **子代理卡死處理**:
+   - **卡死警告 ≠ 立即重派：先用 steer 收窄範圍（陷阱48）**：子代理跑了 20~30 分鐘以上、目標檔零寫入但 log 仍在活躍（=慢而非死）時，立即下達聚焦式 steer（停止廣泛閱讀、改用 patch 逐點套用、給時限）。steer 是「繼續觀察」與「stop+重派」之間的非破壞性中間手段，優先使用。
    - 若子代理連續兩次委派超過 9 分鐘沒有產出（如 TASK-013b），`vpos_lead` 改用 `execute_code` (Python) + regex 進行機械式批量替換：
      1. 先 `read_file` 取得目標類別的實際屬性名稱（source of truth）
      2. 用 Python regex 找出所有錯誤引用
@@ -1093,6 +1094,62 @@ for s in vpos-delegation-workflow refactoring-qa-review; do printf "%-38s core=%
 ### 陷阱47: /media/sf_*（vboxsf）共用目錄全樹操作超時 — 發現性掃描用 Python os.walk
 **規則**：VirtualBox 共用掛載（`/media/sf_*`）上全樹走訪類操作不可靠：`search_files` 會 search_timeout 且回傳 0 結果、`git status` 30s 超時、`find` 同樣慢。檔案發現與 per-file 模式計數一律改用 `execute_code` 的 Python `os.walk` + regex（全專案掃描約 12 秒，可輸出每檔案命中數，直接構成陷阱33要求的派單前全目錄清單）；內容讀取用精準 `read_file`；變更驗證避開 git，改用檔案 size delta + 單檔案 grep。
 **派單注意**：派單 context 要附上此環境事實（「禁用 search_files/git 全樹搜尋，改用 grep/read_file/os.walk」），否則下屬会在 timeout 重試上卡死。
+
+### 陷阱48: Program.cs Main 過早存取 Avalonia 型別 → 執行時自動結束（TASK-038 回歸實測教訓, 2026-12-29）
+**問題**: lead 在 `Program.cs Main` 加了 `Avalonia.Threading.Dispatcher.UIThread.UnhandledException += ...`（位於 `UsePlatformDetect()` 註冊平台服務之前）。結果：編譯綠、但 app 執行時自動結束。使用者 bisect 確認：只換回未修改版 Program.cs 即正常（其他 3 個修復檔無辜）。
+**機制**（Avalonia 11.3.17 原始碼實證）: `Dispatcher.UIThread` 是 `s_uiThread ??= CreateUIThreadDispatcher()` — **第一次存取就永久快取**。Main 早期存取時 AvaloniaLocator 平台服務尚未註冊 → 建立 `NullDispatcherImpl`（所有 Invoke/Post 變 no-op）→ 全 app 訊息泵失效。Program.cs 檔頭官方警告 "Don't use any Avalonia... before AppMain is called" 即此。
+**鐵律**:
+- `Program.cs Main` 只允許純 BCL 型別（AppDomain.UnhandledException、TaskScheduler.UnobservedTaskException handler 安全）；**嚴禁任何 Avalonia 型別**（含 Dispatcher、AvaloniaLocator、控件）。
+- Avalonia 事件註冊（如 `Dispatcher.UIThread.UnhandledException`）唯一正確位置：`App.axaml.cs OnFrameworkInitializationCompleted`（官方標準時機，平台服務已註冊）。
+- **除錯心法**: 使用者 bisect 指認單一檔案時，先假設該檔案真有因果（本例確實），再用源碼級機制解釋「為什麼」；不要歸咎於「偶發問題巧合」。
+- 派單涉及 Program.cs/App.axaml.cs（根目錄檔，不在下屬授權目錄）時由 lead 親自執行。
+
+## 委派節奏鐵律 (Pacing Rules, 2026-12-29 使用者反馈:「你都要等很久才能確定下屬沒動作、我問好几次進度你都在回等待」)
+
+**TASK-038 實測根因**：(a) watchdog 16:22 已報「疑似卡死」但 lead 等使用者 16:38 問進度才 action，浪費 16 分鐘；(b) 工單粒度太大（2 檔/11 修改點）→ 子代理 35 分鐘 pure-reading 才落盤，反饋週期大爆炸式；(c) watchdog 每 3 分鐘報「正常」是噪音，掩蓋唯一警報。
+
+- **P1 零寫入告警線**：派單後若子代理 >10 分鐘未寫入目標檔（mtime 未變）→ lead 在「看到該訊號的當輪」立即 steer 催落盤（停廣泛閱讀/patch 逐點套用/限 15 分鐘），**不等 watchdog 三振門檻、不等使用者問**。
+- **P2 警報即行動**：watchdog/任何異常訊號出現時，lead 必須在該輪採取動作（steer / stop+重派 / 接管），嚴禁「再觀察一輪」。正常回報不轉發給使用者，只在里程碑時主動報（P4）。
+- **P3 工單粒度=檔案級**：一張單最多 1 個檔案（或 ≤3 修改點）。多檔任務拆 sequential 單：第一張完成訊號早到、失敗影響面小、steer 干預成本低。禁止「一次把整個功能塞進一張單」。
+- **P4 里程碑主動回報**：lead 在四個里程碑主動回報使用者，不需要使用者問「進度？」：①已派單(附 delegation_id+watchdog job_id) ②首次落盤(哪檔、mtime) ③dev 全部完成+lead 獨立驗證結果 ④QA verdict。每則回報附「下一步+預期時間」，不允許只回「等待中」。
+- **P5 禁止探索條款**：>500 行目標檔的工單，goal 必附「只讀派單指定行號範圍+grep 驗證點；禁止讀其他大檔比對風格；patch 逐點套用，禁止自寫 Python 腳本整檔改寫」（sa-0 的 SyntaxError 繞路即自寫腳本所致）。
+- **P6 steer 是節奏工具不是 cứu 火工具**：不要等子代理卡住才 steer；大單派出後 T+15 分鐘若未落盤即主动下「開始寫入」steer（先導式干預，優於 reactively 等警報）。
+
+- **P7 Sentinel 喚醒——每張派單必裝，QA 單尤其（2026-12-30 使用者回饋：「最後在 QA 指派工作時，還是要讓我來追蹤」）**：**根因**：dev 單週期短（1~9 分鐘），ASYNC DELEGATION 通知持續喚醒 lead，P4 里程碑自然流動；但 QA 單週期長（實測 21.6 分鐘），派單後 lead 結束 turn 即無喚醒事件——cron watchdog deliver=local 在 CLI session **不會觸發 lead 的 turn**（只累積成 notes），於是 QA 執行期間 lead 完全靜默、要使用者自己追問進度。**修正（零豁免：dev 與 QA 一視同仁）**：每張 `delegate_task` 派出後，除了 cron watchdog（防呆），**同時啟動一個背景 sentinel 進程**：`terminal(command='<輪詢迴圈>', background=true, notify=true, timeout=1900)`——迴圈每 30 秒檢查完成 artifact（QA 單：報告檔存在且 size>1000；dev 單：目標檔 mtime/size 變化），找到或到期（如 30 分鐘）即 exit，**其 completed 通知會喚醒 lead** → 立即實際驗證狀態 → 主動回報里程碑給使用者。Sentinel 範例（QA）：`for i in $(seq 1 60); do [ -s /media/sf_VM/VPOS_Avalonia/review-reports/review-TASK-XXX.md ] && { echo QA_REPORT_FOUND; exit 0; }; sleep 30; done; echo QA_REPORT_TIMEOUT`。Sentinel 是單一輕量 shell 迴圈（sleep+test），記憶體開銷可忽略、不觸犯記憶體護欄。三通道架構：**sentinel（主動喚醒，主力）+ cron watchdog（防呆備援）+ ASYNC 通知（系統保底）**——目標：使用者永遠不需要問「進度？」。
+
+**判斷口訣**：「看到訊號的當輪就 action；一檔一單；里程碑主動報，不讓使用者問進度；sentinel 是喚醒線，watchdog 是防呆網。」
+
+### 陷阱48: 子代理「過度分析」≠卡死 — 先用 steer 收窄，別等三次門檻
+**問題**: 子代理拿到附精準行錨點的任務後，花了 45+ 分鐘仍在研究階段（比對邻近檔風格、驗證 API 多載、手寫 Python 腳本 SyntaxError 自我重試迴圈），目標檔零寫入。等「連續 3 次卡死」的重置門檻會白白多耗 10~20 分鐘，且手寫腳本路徑本身容易製造 syntax error 迴圈。
+**修正（lead 動作）**: 目標檔 20~30 分鐘以上零寫入、但 log mtime 仍在增長（=活著、只是慢）→ 立即 `delegate_task(action='steer')` 下達聚焦指示：(1) 停止廣泛閱讀；(2) 用 patch 工具按預載行錨點逐點套用，每點套完即 grep；(3) 禁止手寫 Python 整檔改寫作為編輯路徑；(4) 給時限（如 15 分鐘內落盤）。實測 steer 後數分鐘內兩檔落盤並過 DoD。
+
+### 陷阱49: watchdog cron session 可能沒有 delegate_task 工具
+**問題**: cronjob watchdog session 的 tool_search 常找不到 delegate_task（即使 enabled_toolsets 含 delegate）。watchdog prompt 若假設它可用，cron agent 需每次自行想替代方案。
+**修正**: watchdog prompt 以**磁盘 artifact 檢查為主**：目標檔 mtime/size、task log `tail`、delegation 的 manifest.json——這些任何 session 都看得到，也符合「以 disk artifact 為準」既有原則。寫 watchdog prompt 時不要依賴 delegate 系工具Availability。
+
+### 陷阱50b: delegate_task goal/context 內含 {xxx} 或 <xxx> 会被拒為 unexpanded template marker（2026-12-30 實測 ×2）
+**問題**: goal 文字內出現 C# 泛型/內插字串樣板（如 `<VTSON_Datum>`、`{m_StrExternal_order_id}`）時，delegate_task 直接報錯「contains an unexpanded template marker」，派單失敗。
+**修正**: 派單文字內避免尖括號與大括號包裹的識別字——改用「」引號描述（如「List of VTSON_Datum」「external_order_id 等值 filter」）或拆寫成純文字。含泛型/內插的 code snippet 一律不進 goal/context。
+
+### 陷阱50: Python text-mode universal newlines 破壞 CRLF 行號驗證；複雜引號模式別硬闖 bash
+**問題**: (a) `open(p, encoding=...)` 文字模式預設启用 universal newlines，會把 CRLF 轉成 LF——對 CRLF 檔做 `split('\r\n')` 得到單一鉅行，行號型驗證（方法邊界定位、per-method 稽核）會**靜默輸出全錯結果**（所有方法都回報 "L1-L1"）且不報錯。(b) 含巢狀引號的 grep one-liner（如驗證 `Replace("'","''")`）在 bash 直接語法錯誤。
+**修正**: 凡需行號導向的驗證，一律 `open(p, encoding='utf-8-sig', newline='')`（newline='' 停用轉換）；複雜引號模式改走 execute_code Python regex，不要塞進 bash one-liner。
+
+### 陷阱51: delegate_task goal 含 `<T>`/`{var}` 字樣會被拒為 template marker
+**規則**: delegate_task 的 goal/context 文字**不得含角括號泛型**（如 C# `List<某型別>`）或**大括號插值**（如 `$"...='{欄位}'"` 寫進派單文字）——dispatch 端會把它們當「unexpanded template marker」整單拒收，浪費一次派發往返。寫工單時把程式碼片段改以散文描述：泛型寫成「某型別的 List」、插值字串寫成「external_order_id 等值比較的 filter」，必要時用引號包成純文字叙述，確保 goal 內不出現 `<...>` 或 `{...}` 序列。
+**關聯**: tasks 陣列不可含空佔位 item（`{"goal":""}`）——每個 item 都會被要求有非空 goal；送出前逐項檢查 goals 全部非空、且無 template-marker 字樣，一次派發成功。
+
+### 陷阱51: 批次審查「一次全寫」→ 中途意外全損；增量落盤鐵律（2026-12-30 使用者建議）
+**問題**: 批次 QA（一次審 N 張修改）慣例是最後才寫終稿報告檔。若子代理中途陣亡（context overflow/OOM/當機），審查成果全部蒸發，lead 無從知道審到哪裡——陷阱46說「以 disk artifact 為準」，但沒有增量 artifact 時根本無準可依。
+**修正（鐵律，批次 QA 與長dev單一体適用）**:
+- **append-only 進度檔**: 批次 QA 每完成一個審查項/一張單的驗證，**立即**以 terminal append（`echo '- [HH:MM] TASK-XXX | verdict | 證據摘要≤120字' >> review-reports/qa-progress-<批次>.md`）寫一行。用 terminal `>>` 而非 write_file（write_file 有覆寫保護、增量append有摩擦）。
+- **終稿報告 DoD 照舊**: 進度檔是 crash-resilience buffer，不取代完整報告檔；两者皆存在才算完成。
+- **lead 端**: sentinel/watchdog 加驗進度檔行數（`grep -c '^\- \[' `），即可即時向使用者回報「QA 3/7」類真實進度；QA 中途陣亡時已過項目的 verdict 保存下來，lead 直接採用 + 只重派未審項目。
+- **dev 端同理**: 長單（預期 >15 分鐘或 >5 修改點）每完成一個修改點 append 一行到 `docs/progress-<TASK>.md`；小單（≤5點、單檔、自然快速完成）豁免，避免形式主義。
+- **附帶紅利**: 早期失敗偵測——若進度檔前幾項全是 REJECTED，lead 可早停重派而非等全批審完。
+**成本評估**: 每項一次 echo（可忽略）；無檔案競爭（QA 單一寫者、dev 串行派單、task_board 仍 lead 獨佔）。
+
+**多執行緒崩潰修復模式庫**: 見 `references/thread-safety-fix-patterns.md`（三存取方拓扑、修復菜單：Volatile.Write / SemaphoreSlim / 本地快照 / 索引邊界驗證 / Dispatcher marshall / 全域例外三層、per-method raw 引用稽核、DataTable.Select 跳脫）。
 
 ## 跨 Profile Skill 借鏡方法論（2026-09-22 借鏡 jl_lead，完整流程見 references/cross-profile-skill-borrowing.md）
 
